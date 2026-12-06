@@ -1,0 +1,16 @@
+# Кастомный образ Nextcloud с зависимостями для Memories (NC-SPEC-001, раздел 4):
+#   - ffmpeg (превью и транскодирование);
+#   - exiftool (libimage-exiftool-perl);
+#   - libmagickcore (Imagick, превью);
+#   - procps (служебные утилиты, нужны Memories).
+FROM nextcloud:{{ nextcloud_stack_version }}-apache
+
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        ffmpeg \
+        libimage-exiftool-perl \
+        libmagickcore-6.q16-6-extra \
+        procps \
+    ; \
+    rm -rf /var/lib/apt/lists/*

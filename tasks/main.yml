@@ -1,0 +1,22 @@
+---
+# Проверка обязательных переменных: секреты и домен не имеют осмысленного дефолта.
+- name: Assert required variables
+  ansible.builtin.assert:
+    that:
+      - nextcloud_stack_domain | default('', true) | length > 0
+      - nextcloud_stack_db_password | default('', true) | length > 0
+      - nextcloud_stack_admin_password | default('', true) | length > 0
+      - nextcloud_stack_onlyoffice_jwt_secret | default('', true) | length > 0
+    fail_msg: >-
+      Заполните nextcloud_stack_domain, nextcloud_stack_db_password,
+      nextcloud_stack_admin_password и nextcloud_stack_onlyoffice_jwt_secret
+      в vault (см. rules/secrets.md).
+    quiet: true
+
+- name: "Install"
+  ansible.builtin.import_tasks: install.yml
+  tags: install
+
+- name: "Configure"
+  ansible.builtin.import_tasks: config.yml
+  tags: config

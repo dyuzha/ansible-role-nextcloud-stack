@@ -1,0 +1,83 @@
+---
+- name: "config | Render .env"
+  ansible.builtin.template:
+    src: .env.j2
+    dest: "{{ nextcloud_stack_project_root }}/.env"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+    mode: "0600"
+  become: true
+  no_log: true
+
+- name: "config | Render docker-compose.yml"
+  ansible.builtin.template:
+    src: docker-compose.yml.j2
+    dest: "{{ nextcloud_stack_project_root }}/docker-compose.yml"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+    mode: "0644"
+  become: true
+
+- name: "config | Render nginx.conf"
+  ansible.builtin.template:
+    src: nginx.conf.j2
+    dest: "{{ nextcloud_stack_project_root }}/nginx.conf"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+    mode: "0644"
+  become: true
+
+- name: "config | Render Dockerfile"
+  ansible.builtin.template:
+    src: Dockerfile.j2
+    dest: "{{ nextcloud_stack_project_root }}/build/Dockerfile"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+    mode: "0644"
+  become: true
+
+- name: "config | Render configure script"
+  ansible.builtin.template:
+    src: configure.sh.j2
+    dest: "{{ nextcloud_stack_project_root }}/configure.sh"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+    mode: "0700"
+  become: true
+  no_log: true
+
+- name: "config | Build Nextcloud image"
+  ansible.builtin.command:
+    cmd: ["docker", "compose", "build"]
+    chdir: "{{ nextcloud_stack_project_root }}"
+  changed_when: false
+  become: true
+
+- name: "config | Start stack"
+  community.docker.docker_compose_v2:
+    project_src: "{{ nextcloud_stack_project_root }}"
+    pull: missing
+    state: present
+  become: true
+
+- name: "config | Configure Nextcloud via occ"
+  ansible.builtin.shell:
+    cmd: "docker compose exec -T -u www-data nextcloud bash -s < configure.sh"
+    chdir: "{{ nextcloud_stack_project_root }}"
+  register: nextcloud_stack_configure
+  retries: 5
+  delay: 15
+  until: nextcloud_stack_configure.rc == 0
+  changed_when: false
+  become: true
+
+- name: "config | Schedule nightly preview generation"
+  ansible.builtin.cron:
+    name: nextcloud-preview-generate
+    user: root
+    minute: "0"
+    hour: "3"
+    job: >
+      docker compose --project-directory {{ nextcloud_stack_project_root }}
+      exec -T -u www-data nextcloud php occ preview:pre-generate >/dev/null 2>&1
+  become: true

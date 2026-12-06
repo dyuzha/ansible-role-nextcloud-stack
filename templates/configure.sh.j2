@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Идемпотентная конфигурация Nextcloud через occ.
+# Генерируется Ansible из шаблона. Секреты в лог не выводятся.
+set -euo pipefail
+
+cd /var/www/html
+
+# --- Дождаться завершения установки (auto-install через env) ---
+installed=0
+for _ in $(seq 1 120); do
+    if php occ status 2>/dev/null | grep -q 'installed: true'; then
+        installed=1
+        break
+    fi
+    sleep 5
+done
+if [ "$installed" -ne 1 ]; then
+    echo "ERROR: Nextcloud не установлен после ожидания" >&2
+    exit 1
+fi
+
+ensure_app() {
+    local app="$1"
+    if php occ app:list --enabled 2>/dev/null | grep -qE "^  - ${app}: "; then
+        echo "app '${app}': уже включено"
+        return 0
+    fi
+    if php occ app:enable "$app" >/dev/null 2>&1; then
+        echo "app '${app}': включено (встроенное)"
+    elif php occ app:install "$app" >/dev/null 2>&1; then
+        echo "app '${app}': установлено"
+    else
+        echo "ERROR: не удалось установить приложение '${app}'" >&2
+        exit 1
+    fi
+}
+
+echo "== Фоновые задания =="
+php occ background:cron
+
+echo "== Приложения =="
+{% for app in nextcloud_stack_apps %}
+ensure_app "{{ app }}"
+{% endfor %}
+
+echo "== Системная конфигурация =="
+{% for key, cfg in nextcloud_stack_system_config.items() %}
+php occ config:system:set "{{ key }}" --value='{{ cfg.value }}' --type={{ cfg.type }}
+{% endfor %}
+
+echo "== Конфигурация приложений =="
+{% for app, kv in nextcloud_stack_app_config.items() %}
+{% for key, value in kv.items() %}
+php occ config:app:set "{{ app }}" "{{ key }}" --value='{{ value }}'
+{% endfor %}
+{% endfor %}
+
+echo "== Проверка OnlyOffice =="
+php occ config:app:get onlyoffice DocumentServerUrl || true
+
+echo "Конфигурация Nextcloud завершена."

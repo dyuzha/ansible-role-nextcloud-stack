@@ -1,0 +1,5 @@
+---
+# Коллекции, которые роль использует напрямую.
+collections:
+  - name: community.docker
+    version: ">=5.0.0"

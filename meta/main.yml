@@ -1,0 +1,26 @@
+---
+galaxy_info:
+  namespace: dyuzha
+  role_name: nextcloud_stack
+  author: Dyuzhev Matvey
+  description: Deploy a self-contained home Nextcloud stack (Nextcloud, OnlyOffice, PostgreSQL, Redis, go-vod) via Docker Compose
+  license: MIT
+
+  min_ansible_version: "2.10"
+
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+
+  galaxy_tags:
+    - nextcloud
+    - onlyoffice
+    - docker
+    - compose
+    - selfhosted
+
+collections:
+  - community.docker
+
+dependencies: []

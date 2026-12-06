@@ -1,0 +1,121 @@
+services:
+  proxy:
+    image: "nginx:${NEXTCLOUD_STACK_PROXY_VERSION}"
+    restart: unless-stopped
+    ports:
+      - "${NEXTCLOUD_STACK_HTTP_PORT}:80"
+      - "${NEXTCLOUD_STACK_HTTPS_PORT}:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${NEXTCLOUD_STACK_CERT_DIR}:/etc/nginx/certs:ro
+    depends_on:
+      - nextcloud
+      - onlyoffice
+    networks:
+      - nextcloud_stack_net
+
+  nextcloud:
+    build:
+      context: ./build
+      dockerfile: Dockerfile
+    image: "nextcloud-local:${NEXTCLOUD_STACK_VERSION}"
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./nextcloud:/var/www/html
+      - ./data:/var/www/html/data
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - nextcloud_stack_net
+
+  cron:
+    image: "nextcloud-local:${NEXTCLOUD_STACK_VERSION}"
+    restart: unless-stopped
+    entrypoint: /cron.sh
+    env_file: .env
+    volumes:
+      - ./nextcloud:/var/www/html
+      - ./data:/var/www/html/data
+    depends_on:
+      - nextcloud
+    networks:
+      - nextcloud_stack_net
+
+  db:
+    image: "postgres:${NEXTCLOUD_STACK_POSTGRES_VERSION}"
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    volumes:
+      - ./db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - nextcloud_stack_net
+
+  redis:
+    image: "redis:${NEXTCLOUD_STACK_REDIS_VERSION}"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - nextcloud_stack_net
+
+  onlyoffice:
+    image: "onlyoffice/documentserver:${NEXTCLOUD_STACK_ONLYOFFICE_VERSION}"
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: "${ONLYOFFICE_JWT_SECRET}"
+      JWT_HEADER: Authorization
+    volumes:
+      - ./onlyoffice-data:/var/www/onlyoffice/Data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/healthcheck || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - nextcloud_stack_net
+
+  go-vod:
+    image: "${NEXTCLOUD_STACK_GO_VOD_IMAGE}"
+    restart: unless-stopped
+    init: true
+    environment:
+      NEXTCLOUD_HOST: http://nextcloud
+      NEXTCLOUD_ALLOW_INSECURE: "1"
+      CACHE_DIR: /cache
+    volumes:
+      - ./data:/var/www/html/data:ro
+      - ./go-vod-cache:/cache
+    depends_on:
+      - nextcloud
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:47788/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - nextcloud_stack_net
+
+networks:
+  nextcloud_stack_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: "${NEXTCLOUD_STACK_NETWORK_SUBNET}"

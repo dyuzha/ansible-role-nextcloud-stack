@@ -1,0 +1,100 @@
+---
+# Самодостаточный домашний Nextcloud (NC-SPEC-001): роль разворачивает стек
+# Nextcloud + OnlyOffice + PostgreSQL + Redis + go-vod под Docker Compose
+# с собственным reverse proxy (nginx). Секреты приходят из vault, здесь их нет.
+
+# Корень проекта на хосте: compose, .env, Dockerfile и данные контейнеров.
+nextcloud_stack_project_root: /opt/docker/nextcloud
+
+# Зафиксированные версии образов.
+nextcloud_stack_version: "33.0.5"
+nextcloud_stack_postgres_version: "16-alpine"
+nextcloud_stack_redis_version: "7-alpine"
+nextcloud_stack_onlyoffice_version: "8.3"
+nextcloud_stack_proxy_version: "1.27-alpine"
+nextcloud_stack_go_vod_image: "radialapps/go-vod"
+
+# Публичные порты reverse proxy стека.
+nextcloud_stack_http_port: "80"
+nextcloud_stack_https_port: "443"
+
+# Каталог TLS-сертификатов на хосте (fullchain.pem и privkey.pem), монтируется в proxy.
+nextcloud_stack_cert_dir: /etc/nextcloud/certs
+
+# Внутренняя подсеть Docker Compose: фиксированная, чтобы trusted_proxies был детерминирован.
+nextcloud_stack_network_subnet: "172.28.0.0/16"
+
+# Часовой пояс и лимиты ресурсов.
+nextcloud_stack_timezone: Europe/Moscow
+nextcloud_stack_php_memory_limit: 512M
+nextcloud_stack_upload_max_size: 10G
+
+# База данных и админ (имена, не секреты).
+nextcloud_stack_db_name: nextcloud
+nextcloud_stack_db_user: nextcloud
+nextcloud_stack_admin_user: admin
+
+# Владелец файлов проекта.
+nextcloud_stack_owner: "{{ ansible_user }}"
+
+# Публичный домен OnlyOffice-редактора; основной домен задаётся в плейбуке.
+nextcloud_stack_onlyoffice_domain: "office.{{ nextcloud_stack_domain }}"
+
+# --- Базовый пакет приложений (NC-SPEC-001, раздел 4) ---
+nextcloud_stack_apps:
+  - memories
+  - onlyoffice
+  - contacts
+  - calendar
+  - notes
+  - tasks
+  - spreed
+  - previewgenerator
+  - twofactor_totp
+
+# --- Параметры приложений: occ config:app:set <app> <key> --value <value> ---
+nextcloud_stack_app_config:
+  onlyoffice:
+    DocumentServerUrl: "https://{{ nextcloud_stack_onlyoffice_domain }}/"
+    # Внутренний адрес Document Server: веб-порт 80 (см. README про порт 8000).
+    DocumentServerInternalUrl: "http://onlyoffice/"
+    # Storage URL — по нему Document Server скачивает/сохраняет файлы во внутренней сети.
+    StorageUrl: "http://nextcloud:80/"
+    jwt_secret: "{{ nextcloud_stack_onlyoffice_jwt_secret }}"
+    jwt_header: Authorization
+
+# --- Системная конфигурация: occ config:system:set <key> --value <value> --type <type> ---
+nextcloud_stack_system_config:
+  allow_local_remote_servers:
+    value: "true"
+    type: boolean
+  redis host:
+    value: redis
+    type: string
+  redis port:
+    value: "6379"
+    type: integer
+  memcache.local:
+    value: '\OC\Memcache\APCu'
+    type: string
+  memcache.distributed:
+    value: '\OC\Memcache\Redis'
+    type: string
+  memcache.locking:
+    value: '\OC\Memcache\Redis'
+    type: string
+  memories.vod.external:
+    value: "true"
+    type: boolean
+  memories.vod.disable:
+    value: "false"
+    type: boolean
+  memories.vod.connect:
+    value: '["go-vod:47788"]'
+    type: json
+  preview_max_x:
+    value: "2048"
+    type: integer
+  preview_max_y:
+    value: "2048"
+    type: integer

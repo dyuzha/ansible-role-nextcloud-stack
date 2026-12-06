@@ -1,0 +1,36 @@
+---
+- name: "install | Create project directory"
+  ansible.builtin.file:
+    path: "{{ nextcloud_stack_project_root }}"
+    state: directory
+    mode: "0755"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+  become: true
+
+- name: "install | Create build directory"
+  ansible.builtin.file:
+    path: "{{ nextcloud_stack_project_root }}/build"
+    state: directory
+    mode: "0755"
+    owner: "{{ nextcloud_stack_owner }}"
+    group: "{{ nextcloud_stack_owner }}"
+  become: true
+
+- name: "install | Create data directories"
+  ansible.builtin.file:
+    path: "{{ nextcloud_stack_project_root }}/{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner | default(nextcloud_stack_owner) }}"
+    group: "{{ item.group | default(nextcloud_stack_owner) }}"
+    mode: "{{ item.mode | default('0755') }}"
+  loop:
+    - path: nextcloud
+    - path: data
+    - path: db
+      owner: 70
+      group: 70
+      mode: "0700"
+    - path: onlyoffice-data
+    - path: go-vod-cache
+  become: true

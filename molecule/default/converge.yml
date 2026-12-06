@@ -1,0 +1,13 @@
+---
+- name: Converge
+  hosts: all
+  become: true
+  vars:
+    # Тестовый домен: публичный DNS не нужен, роль проверяет внутреннюю сеть стека.
+    nextcloud_stack_domain: nextcloud.test
+    # Фиксированные тестовые значения: стабильны между прогонами для idempotence.
+    nextcloud_stack_db_password: "dummy-db-password"
+    nextcloud_stack_admin_password: "dummy-admin-password"
+    nextcloud_stack_onlyoffice_jwt_secret: "dummy-jwt-secret-0123456789"
+  roles:
+    - role: dyuzha.nextcloud_stack

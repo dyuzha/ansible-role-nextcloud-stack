@@ -1,0 +1,45 @@
+---
+- name: Verify
+  hosts: all
+  gather_facts: false
+  vars:
+    nextcloud_stack_project_root: /opt/docker/nextcloud
+  tasks:
+    - name: Collect rendered files
+      ansible.builtin.stat:
+        path: "{{ nextcloud_stack_project_root }}/{{ item }}"
+      loop:
+        - .env
+        - docker-compose.yml
+        - nginx.conf
+        - configure.sh
+        - build/Dockerfile
+      register: nextcloud_stack_files
+
+    - name: Assert rendered files exist
+      ansible.builtin.assert:
+        that:
+          - nextcloud_stack_files.results | selectattr('stat.exists') | list | length == 5
+        fail_msg: role did not render all project files
+
+    - name: Validate compose configuration
+      ansible.builtin.command:
+        cmd: ["docker", "compose", "config", "-q"]
+        chdir: "{{ nextcloud_stack_project_root }}"
+      changed_when: false
+
+    - name: List running stack services
+      ansible.builtin.command:
+        cmd: ["docker", "compose", "ps", "--status", "running", "--services"]
+        chdir: "{{ nextcloud_stack_project_root }}"
+      register: nextcloud_stack_services
+      changed_when: false
+
+    - name: Assert core services are running
+      ansible.builtin.assert:
+        that:
+          - "'nextcloud' in nextcloud_stack_services.stdout_lines"
+          - "'db' in nextcloud_stack_services.stdout_lines"
+          - "'redis' in nextcloud_stack_services.stdout_lines"
+          - "'proxy' in nextcloud_stack_services.stdout_lines"
+        fail_msg: core stack services are not running
