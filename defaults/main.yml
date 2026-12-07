@@ -24,6 +24,11 @@ nextcloud_stack_cert_dir: /etc/nextcloud/certs
 # Внутренняя подсеть Docker Compose: фиксированная, чтобы trusted_proxies был детерминирован.
 nextcloud_stack_network_subnet: "172.28.0.0/16"
 
+# Статический IP reverse-proxy в этой подсети: trusted_proxies детерминирован.
+# Высокий адрес вне зоны DHCP-раздачи Docker (первый свободный адрес .2 занимает
+# первый же контейнер, отчего статический .2 давал «Address already in use»).
+nextcloud_stack_proxy_ip: 172.28.0.254
+
 # Часовой пояс и лимиты ресурсов.
 nextcloud_stack_timezone: Europe/Moscow
 nextcloud_stack_php_memory_limit: 512M
@@ -36,6 +41,10 @@ nextcloud_stack_admin_user: admin
 
 # Владелец файлов проекта.
 nextcloud_stack_owner: "{{ ansible_user }}"
+
+# uid/gid www-data в образе nextcloud: владелец web-каталога и data.
+nextcloud_stack_web_uid: 33
+nextcloud_stack_web_gid: 33
 
 # Публичный домен OnlyOffice-редактора; основной домен задаётся в плейбуке.
 nextcloud_stack_onlyoffice_domain: "office.{{ nextcloud_stack_domain }}"
@@ -68,12 +77,9 @@ nextcloud_stack_system_config:
   allow_local_remote_servers:
     value: "true"
     type: boolean
-  redis host:
-    value: redis
-    type: string
-  redis port:
-    value: "6379"
-    type: integer
+  redis:
+    value: '{"host":"redis","port":6379}'
+    type: json
   memcache.local:
     value: '\OC\Memcache\APCu'
     type: string

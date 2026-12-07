@@ -1,0 +1,42 @@
+---
+# Side effect: останавливаем reverse proxy стека, чтобы следующий converge
+# доказал, что роль поднимает остановленный контейнер обратно (compose up),
+# а verify проверял именно восстановленное состояние.
+- name: Side effect
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    nextcloud_stack_project_root: /opt/docker/nextcloud
+  tasks:
+    - name: Stop the reverse proxy container
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - stop
+          - proxy
+        chdir: "{{ nextcloud_stack_project_root }}"
+      changed_when: true
+
+    - name: List running stack services after the side effect
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - ps
+          - --status
+          - running
+          - --services
+        chdir: "{{ nextcloud_stack_project_root }}"
+      register: nextcloud_stack_side_effect_services
+      changed_when: false
+
+    - name: Assert that the reverse proxy really stopped
+      ansible.builtin.assert:
+        that:
+          - "'proxy' not in nextcloud_stack_side_effect_services.stdout_lines"
+        fail_msg: >-
+          Reverse proxy всё ещё запущен после docker compose stop.
+          Side effect не сработал, восстановление проверять бессмысленно.
+        quiet: true

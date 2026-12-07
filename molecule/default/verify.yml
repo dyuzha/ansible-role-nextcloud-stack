@@ -24,13 +24,13 @@
 
     - name: Validate compose configuration
       ansible.builtin.command:
-        cmd: ["docker", "compose", "config", "-q"]
+        argv: ["docker", "compose", "config", "-q"]
         chdir: "{{ nextcloud_stack_project_root }}"
       changed_when: false
 
     - name: List running stack services
       ansible.builtin.command:
-        cmd: ["docker", "compose", "ps", "--status", "running", "--services"]
+        argv: ["docker", "compose", "ps", "--status", "running", "--services"]
         chdir: "{{ nextcloud_stack_project_root }}"
       register: nextcloud_stack_services
       changed_when: false
@@ -42,4 +42,20 @@
           - "'db' in nextcloud_stack_services.stdout_lines"
           - "'redis' in nextcloud_stack_services.stdout_lines"
           - "'proxy' in nextcloud_stack_services.stdout_lines"
+          - "'onlyoffice' in nextcloud_stack_services.stdout_lines"
+          - "'go-vod' in nextcloud_stack_services.stdout_lines"
+          - "'cron' in nextcloud_stack_services.stdout_lines"
         fail_msg: core stack services are not running
+
+    - name: Check OnlyOffice internal URLs
+      ansible.builtin.command:
+        argv: ["docker", "compose", "exec", "-T", "-u", "www-data", "nextcloud", "php", "occ", "config:app:get", "onlyoffice", "DocumentServerInternalUrl"]
+        chdir: "{{ nextcloud_stack_project_root }}"
+      register: nextcloud_stack_oo_internal
+      changed_when: false
+
+    - name: Assert OnlyOffice internal URL
+      ansible.builtin.assert:
+        that:
+          - "'http://onlyoffice/' in nextcloud_stack_oo_internal.stdout"
+        fail_msg: OnlyOffice DocumentServerInternalUrl is not set to the internal address

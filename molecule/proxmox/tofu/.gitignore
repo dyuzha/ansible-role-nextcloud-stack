@@ -1,0 +1,11 @@
+# Изолированный OpenTofu-проект сценария proxmox: свой state, свой план,
+# свой VM ID. Общий state с другими сценариями и с постоянной инфраструктурой
+# здесь не используется.
+.terraform/
+.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+override.tf
+override.tf.json

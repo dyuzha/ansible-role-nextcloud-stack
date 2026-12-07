@@ -9,9 +9,9 @@ galaxy_info:
   min_ansible_version: "2.10"
 
   platforms:
-    - name: Ubuntu
+    - name: Debian
       versions:
-        - jammy
+        - trixie
 
   galaxy_tags:
     - nextcloud

@@ -1,0 +1,166 @@
+---
+# Применение тестируемой роли на настоящей VM. Роль берётся из рабочей копии
+# этого репозитория (путь вычисляется от MOLECULE_SCENARIO_DIRECTORY), а не из
+# Galaxy-копии.
+#
+# Роль не устанавливает Docker (в инфраструктуре это делает _base/docker),
+# поэтому сценарий ставит нативную установку Docker Engine сам: VM настоящая,
+# DinD не нужен. Самоподписанный сертификат для nginx генерируется до
+# применения роли, чтобы reverse proxy поднялся на 443 без реального TLS.
+- name: Converge
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    nextcloud_stack_role_path: "{{ (lookup('env', 'MOLECULE_SCENARIO_DIRECTORY') ~ '/../..') | realpath }}"
+    # Тестовый домен — адрес самой VM: публичный DNS и внешний TLS не нужны,
+    # роль проверяет внутреннюю сеть стека и отдачу через свой proxy.
+    nextcloud_stack_test_domain: "{{ ansible_default_ipv4.address }}"
+    nextcloud_stack_test_cert_dir: /etc/nextcloud/certs
+    # arch= в apt-репозитории Docker не хардкодится: значение выводится из факта.
+    nextcloud_stack_test_docker_arch: "{{ 'arm64' if ansible_architecture == 'aarch64' else 'amd64' }}"
+    # Дистрибутив для apt-репозитория Docker берётся из фактов (ubuntu/debian).
+    nextcloud_stack_test_docker_distro: "{{ ansible_distribution | lower }}"
+    # Секреты генерируются детерминированно из seed: стабильны между прогонами
+    # (idempotence) и не попадают в git литералами (gitleaks).
+    nextcloud_stack_test_db_password: "{{ lookup('password', '/dev/null length=32 chars=hexdigits seed=nextcloud-stack-db') }}"
+    nextcloud_stack_test_admin_password: "{{ lookup('password', '/dev/null length=32 chars=hexdigits seed=nextcloud-stack-admin') }}"
+    nextcloud_stack_test_onlyoffice_jwt_secret: "{{ lookup('password', '/dev/null length=32 chars=hexdigits seed=nextcloud-stack-jwt') }}"
+  tasks:
+    # Стенд отдаёт тестовым VM только IPv4 (DHCP по vmbr0), а DNS возвращает
+    # AAAA для зеркал — apt пытается ходить по IPv6 и падает с «Cannot initiate
+    # the connection». Принуждаем IPv4, чтобы установка Docker шла по IPv4.
+    - name: Force apt to use IPv4 (test VM has no IPv6 route)
+      ansible.builtin.copy:
+        content: |
+          Acquire::ForceIPv4 "true";
+        dest: /etc/apt/apt.conf.d/99force-ipv4
+        mode: "0644"
+
+    # Debian включает unattended-upgrades по умолчанию: фоновый apt-апгрейд
+    # держит dpkg-lock и мешает установке Docker/cron в тесте. Глушим таймеры.
+    - name: Disable unattended-upgrades on the test VM
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        state: stopped
+        enabled: false
+      loop:
+        - unattended-upgrades.service
+        - apt-daily.timer
+        - apt-daily-upgrade.timer
+      failed_when: false
+
+    # systemd stop не убивает уже запущенный apt.systemd.daily/unattended-upgrade:
+    # гасим процессы явно, иначе dpkg-lock висит десятки минут на фоне апгрейда.
+    - name: Kill any running apt or unattended-upgrade processes
+      ansible.builtin.shell: |
+        pkill -f '[u]nattended-upgrade' || true
+        pkill -f '[a]pt.systemd.daily' || true
+        pkill -x apt-get || true
+        pkill -x dpkg || true
+        sleep 2
+      args:
+        executable: /bin/bash
+      changed_when: false
+      failed_when: false
+
+    - name: Wait for the dpkg lock to be released
+      ansible.builtin.shell: >-
+        while fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1
+        || pgrep -x apt-get >/dev/null
+        || pgrep -x dpkg >/dev/null
+        || pgrep -f '[u]nattended-upgrade' >/dev/null;
+        do sleep 5; done
+      args:
+        executable: /bin/bash
+      become: true
+      changed_when: false
+      timeout: 900
+
+    - name: Install Docker repository prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+          - openssl
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Create the apt keyrings directory
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Add the Docker GPG key (dearmored)
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail &&
+          curl -fsSL https://download.docker.com/linux/{{ nextcloud_stack_test_docker_distro }}/gpg |
+          gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+        executable: /bin/bash
+        creates: /etc/apt/keyrings/docker.gpg
+
+    - name: Add the Docker apt repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [arch={{ nextcloud_stack_test_docker_arch }} signed-by=/etc/apt/keyrings/docker.gpg]
+          https://download.docker.com/linux/{{ nextcloud_stack_test_docker_distro }} {{ ansible_distribution_release }} stable
+        filename: docker
+        state: present
+
+    - name: Install Docker Engine and Compose plugins
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-compose-plugin
+          - docker-buildx-plugin
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    # На VM Docker нативный, поэтому сервис управляется systemd (не DinD).
+    - name: Enable and start Docker
+      ansible.builtin.systemd:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Create the TLS certificate directory
+      ansible.builtin.file:
+        path: "{{ nextcloud_stack_test_cert_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Generate a self-signed certificate for the stack proxy
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/openssl
+          - req
+          - -x509
+          - -nodes
+          - -newkey
+          - rsa:2048
+          - -keyout
+          - "{{ nextcloud_stack_test_cert_dir }}/privkey.pem"
+          - -out
+          - "{{ nextcloud_stack_test_cert_dir }}/fullchain.pem"
+          - -days
+          - "1"
+          - -subj
+          - "/CN={{ nextcloud_stack_test_domain }}"
+        creates: "{{ nextcloud_stack_test_cert_dir }}/fullchain.pem"
+
+    - name: Apply the role under test
+      ansible.builtin.include_role:
+        name: "{{ nextcloud_stack_role_path }}"
+      vars:
+        nextcloud_stack_domain: "{{ nextcloud_stack_test_domain }}"
+        nextcloud_stack_cert_dir: "{{ nextcloud_stack_test_cert_dir }}"
+        nextcloud_stack_db_password: "{{ nextcloud_stack_test_db_password }}"
+        nextcloud_stack_admin_password: "{{ nextcloud_stack_test_admin_password }}"
+        nextcloud_stack_onlyoffice_jwt_secret: "{{ nextcloud_stack_test_onlyoffice_jwt_secret }}"

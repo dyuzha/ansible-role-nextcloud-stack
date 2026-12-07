@@ -1,0 +1,138 @@
+---
+# Поведенческие проверки стека после применения роли: контейнеры запущены,
+# TLS-эндпоинт reverse proxy отдаёт Nextcloud, OnlyOffice ходит по внутреннему
+# адресу, базовый пакет приложений включён.
+- name: Verify
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    nextcloud_stack_project_root: /opt/docker/nextcloud
+    # Домен совпадает с тем, который converge передал роли.
+    nextcloud_stack_verify_domain: "{{ ansible_default_ipv4.address }}"
+    nextcloud_stack_expected_services:
+      - nextcloud
+      - db
+      - redis
+      - onlyoffice
+      - proxy
+      - go-vod
+      - cron
+    nextcloud_stack_expected_apps:
+      - memories
+      - onlyoffice
+      - contacts
+      - calendar
+      - notes
+      - tasks
+      - spreed
+      - previewgenerator
+      - twofactor_totp
+  tasks:
+    - name: List running stack services
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - ps
+          - --status
+          - running
+          - --services
+        chdir: "{{ nextcloud_stack_project_root }}"
+      register: nextcloud_stack_services
+      changed_when: false
+
+    - name: Assert that all expected stack services are running
+      ansible.builtin.assert:
+        that:
+          - (nextcloud_stack_expected_services | difference(nextcloud_stack_services.stdout_lines)) | length == 0
+        fail_msg: >-
+          Не запущены ожидаемые сервисы:
+          {{ nextcloud_stack_expected_services | difference(nextcloud_stack_services.stdout_lines) }}.
+          Запущены: {{ nextcloud_stack_services.stdout_lines }}.
+        quiet: true
+
+    - name: Check the Nextcloud status endpoint through the TLS proxy
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/curl
+          - -k
+          - -s
+          - -S
+          - --max-time
+          - "15"
+          - "https://{{ nextcloud_stack_verify_domain }}/status.php"
+      register: nextcloud_stack_status
+      changed_when: false
+      failed_when: false
+      until: >-
+        nextcloud_stack_status.rc == 0 and
+        '"installed":true' in nextcloud_stack_status.stdout
+      retries: 20
+      delay: 15
+
+    - name: Assert that Nextcloud reports installed over TLS
+      ansible.builtin.assert:
+        that:
+          - nextcloud_stack_status.rc == 0
+          - >-
+            '"installed":true' in nextcloud_stack_status.stdout
+        fail_msg: >-
+          status.php не вернул installed:true через https://{{ nextcloud_stack_verify_domain }}/:
+          {{ nextcloud_stack_status.stdout | default('') | trim }}
+          {{ nextcloud_stack_status.stderr | default('') | trim }}
+        quiet: true
+
+    - name: Read the OnlyOffice internal URL from Nextcloud
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - exec
+          - -T
+          - -u
+          - www-data
+          - nextcloud
+          - php
+          - occ
+          - config:app:get
+          - onlyoffice
+          - DocumentServerInternalUrl
+        chdir: "{{ nextcloud_stack_project_root }}"
+      register: nextcloud_stack_oo_internal
+      changed_when: false
+
+    - name: Assert the OnlyOffice internal URL
+      ansible.builtin.assert:
+        that:
+          - "'http://onlyoffice/' in nextcloud_stack_oo_internal.stdout"
+        fail_msg: >-
+          OnlyOffice DocumentServerInternalUrl не указывает на внутренний адрес:
+          {{ nextcloud_stack_oo_internal.stdout | trim }}
+        quiet: true
+
+    - name: List enabled Nextcloud apps
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - exec
+          - -T
+          - -u
+          - www-data
+          - nextcloud
+          - php
+          - occ
+          - app:list
+          - --enabled
+        chdir: "{{ nextcloud_stack_project_root }}"
+      register: nextcloud_stack_enabled_apps
+      changed_when: false
+
+    - name: Assert that the base app package is enabled
+      ansible.builtin.assert:
+        that:
+          - nextcloud_stack_enabled_apps.stdout is search('(?m)^\s*-\s+' ~ item ~ ':')
+        fail_msg: "Приложение {{ item }} не включено в Nextcloud."
+        quiet: true
+      loop: "{{ nextcloud_stack_expected_apps }}"

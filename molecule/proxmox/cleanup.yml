@@ -1,0 +1,21 @@
+---
+# Остановка стека перед удалением VM. Плейбук не должен блокировать destroy:
+# если VM уже недоступна или Docker не установлен, шаги не падают и Molecule
+# идёт дальше к destroy.yml.
+- name: Cleanup
+  hosts: all
+  become: true
+  gather_facts: false
+  ignore_unreachable: true
+  vars:
+    nextcloud_stack_project_root: /opt/docker/nextcloud
+  tasks:
+    - name: Stop the stack before destroying the test VM
+      ansible.builtin.shell:
+        # timeout: если VM перегружена (OOM), `docker compose down` может висеть
+        # и заблокировать destroy — ограничиваем 60 секундами.
+        cmd: "timeout 60 docker compose down 2>/dev/null || true"
+        chdir: "{{ nextcloud_stack_project_root }}"
+      changed_when: false
+      failed_when: false
+      when: not ansible_check_mode
