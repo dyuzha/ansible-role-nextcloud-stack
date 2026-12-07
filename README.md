@@ -4,7 +4,7 @@
 
 [![Lint](https://github.com/dyuzha/ansible-role-nextcloud-stack/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/dyuzha/ansible-role-nextcloud-stack/actions/workflows/lint.yml?query=branch%3Amain)
 [![License](https://img.shields.io/github/license/dyuzha/ansible-role-nextcloud-stack.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-Ubuntu-informational)](meta/main.yml)
+[![Platforms](https://img.shields.io/badge/platforms-Debian-informational)](meta/main.yml)
 [![pre-commit](https://img.shields.io/badge/pre--commit-enabled-brightgreen?logo=pre-commit)](.pre-commit-config.yaml)
 
 ## Возможности
@@ -17,7 +17,7 @@
 
 ## Требования
 
-- Ubuntu 22.04 (jammy);
+- Debian 13 (trixie);
 - Ansible 2.10 или новее;
 - Docker Engine с плагином Compose (устанавливается ролью `_base/docker` в инфраструктуре или заранее);
 - права `become: true`;
