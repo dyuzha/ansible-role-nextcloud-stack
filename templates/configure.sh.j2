@@ -45,13 +45,13 @@ ensure_app "{{ app }}"
 
 echo "== Системная конфигурация =="
 {% for key, cfg in nextcloud_stack_system_config.items() %}
-php occ config:system:set "{{ key }}" --value='{{ cfg.value }}' --type={{ cfg.type }}
+php occ config:system:set "{{ key }}" --value='{{ cfg.value }}' --type={{ cfg.type }} >/dev/null
 {% endfor %}
 
 echo "== Конфигурация приложений =="
 {% for app, kv in nextcloud_stack_app_config.items() %}
 {% for key, value in kv.items() %}
-php occ config:app:set "{{ app }}" "{{ key }}" --value='{{ value }}'
+php occ config:app:set "{{ app }}" "{{ key }}" --value='{{ value }}' >/dev/null
 {% endfor %}
 {% endfor %}
 

@@ -12,7 +12,8 @@ services:
       - nextcloud
       - onlyoffice
     networks:
-      - nextcloud_stack_net
+      nextcloud_stack_net:
+        ipv4_address: "{{ nextcloud_stack_proxy_ip }}"
 
   nextcloud:
     build:
@@ -80,6 +81,8 @@ services:
       JWT_ENABLED: "true"
       JWT_SECRET: "${ONLYOFFICE_JWT_SECRET}"
       JWT_HEADER: Authorization
+      # Разрешить скачивание файлов с приватного внутреннего StorageUrl.
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
     volumes:
       - ./onlyoffice-data:/var/www/onlyoffice/Data
     healthcheck:

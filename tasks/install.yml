@@ -26,7 +26,13 @@
     mode: "{{ item.mode | default('0755') }}"
   loop:
     - path: nextcloud
+      owner: "{{ nextcloud_stack_web_uid }}"
+      group: "{{ nextcloud_stack_web_gid }}"
+      mode: "0750"
     - path: data
+      owner: "{{ nextcloud_stack_web_uid }}"
+      group: "{{ nextcloud_stack_web_gid }}"
+      mode: "0750"
     - path: db
       owner: 70
       group: 70

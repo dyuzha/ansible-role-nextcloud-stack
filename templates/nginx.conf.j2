@@ -16,6 +16,10 @@ http {
     sendfile      on;
     server_tokens off;
 
+    # Docker embedded DNS: перечитывать IP апстримов каждые 10с, чтобы
+    # пересоздание контейнера не приводило к 502 из-за устаревшего адреса.
+    resolver 127.0.0.11 valid=10s ipv6=off;
+
     client_max_body_size {{ nextcloud_stack_upload_max_size }};
 
     map $http_upgrade $connection_upgrade {
@@ -51,12 +55,13 @@ http {
         add_header Strict-Transport-Security "max-age=31536000" always;
 
         location / {
-            proxy_pass http://nextcloud:80;
+            set $nc "nextcloud:80";
+            proxy_pass http://$nc;
 
             proxy_http_version 1.1;
             proxy_set_header Host              $host;
             proxy_set_header X-Real-IP         $remote_addr;
-            proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For   $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-Host  $host;
             proxy_set_header X-Forwarded-Port  443;
@@ -86,14 +91,17 @@ http {
         ssl_protocols       TLSv1.2 TLSv1.3;
 
         location / {
-            proxy_pass http://onlyoffice:80;
+            set $oo "onlyoffice:80";
+            proxy_pass http://$oo;
 
             proxy_http_version 1.1;
             proxy_set_header Host              $host;
             proxy_set_header X-Real-IP         $remote_addr;
-            proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-For   $remote_addr;
             proxy_set_header X-Forwarded-Proto $scheme;
             proxy_set_header X-Forwarded-Host  $host;
+            proxy_set_header X-Forwarded-Port  443;
+            proxy_set_header X-Forwarded-Ssl   on;
 
             proxy_set_header Upgrade    $http_upgrade;
             proxy_set_header Connection $connection_upgrade;

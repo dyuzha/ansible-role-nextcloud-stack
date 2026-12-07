@@ -48,7 +48,7 @@
 
 - name: "config | Build Nextcloud image"
   ansible.builtin.command:
-    cmd: ["docker", "compose", "build"]
+    argv: ["docker", "compose", "build"]
     chdir: "{{ nextcloud_stack_project_root }}"
   changed_when: false
   become: true
@@ -70,6 +70,19 @@
   until: nextcloud_stack_configure.rc == 0
   changed_when: false
   become: true
+  no_log: true
+
+- name: "config | Install cron"
+  ansible.builtin.package:
+    name: cron
+    state: present
+  become: true
+  # Фоновая активность apt (unattended-upgrades на свежей ОС) может держать
+  # dpkg-lock — повторяем установку, пока lock не освободится.
+  register: nextcloud_stack_cron_install
+  until: nextcloud_stack_cron_install is success
+  retries: 10
+  delay: 15
 
 - name: "config | Schedule nightly preview generation"
   ansible.builtin.cron:
@@ -78,6 +91,6 @@
     minute: "0"
     hour: "3"
     job: >
-      docker compose --project-directory {{ nextcloud_stack_project_root }}
+      /usr/bin/docker compose --project-directory {{ nextcloud_stack_project_root }}
       exec -T -u www-data nextcloud php occ preview:pre-generate >/dev/null 2>&1
   become: true
