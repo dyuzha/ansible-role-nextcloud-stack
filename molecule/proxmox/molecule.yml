@@ -1,0 +1,64 @@
+---
+# Molecule-сценарий proxmox: тест роли nextcloud-stack на настоящей VM в Proxmox VE.
+#
+# Разделение ответственности:
+#   OpenTofu (molecule/proxmox/tofu) — жизненный цикл VM: clone/start/destroy;
+#   Molecule                         — тестовый жизненный цикл роли;
+#   Ansible                          — содержимое VM (Docker и стек).
+#
+# Драйвер `default` — это delegated-драйвер Molecule: VM создаёт OpenTofu,
+# Molecule только подключается к уже созданному хосту. Имя `delegated` в
+# molecule 26.11 не загружается (плагин регистрируется как `default`),
+# подробности в README сценария.
+
+driver:
+  name: default
+  options:
+    managed: true
+
+platforms:
+  - name: nextcloud-test
+    groups:
+      - nextcloud_test
+
+# Зависимости роли: только коллекции. Роль подключается из этого репозитория,
+# а не из Galaxy, поэтому в requirements.yml нет списка ролей.
+dependency:
+  name: galaxy
+  options:
+    requirements-file: requirements.yml
+
+provisioner:
+  name: ansible
+  inventory:
+    host_vars:
+      nextcloud-test:
+        ansible_remote_tmp: /var/tmp
+  playbooks:
+    create: create.yml
+    prepare: prepare.yml
+    converge: converge.yml
+    side_effect: side_effect.yml
+    verify: verify.yml
+    cleanup: cleanup.yml
+    destroy: destroy.yml
+
+verifier:
+  name: ansible
+
+scenario:
+  name: proxmox
+  test_sequence:
+    - dependency
+    - cleanup
+    - destroy
+    - syntax
+    - create
+    - prepare
+    - converge
+    - idempotence
+    - side_effect
+    - converge
+    - verify
+    - cleanup
+    - destroy

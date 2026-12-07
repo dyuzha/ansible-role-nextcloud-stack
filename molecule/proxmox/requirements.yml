@@ -1,0 +1,15 @@
+---
+# Зависимости сценария — только коллекции Ansible. Роль подключается из
+# рабочей копии репозитория, поэтому ролей в этом файле нет.
+#
+# community.docker нужен самой роли (docker_compose_v2). community.general —
+# для инфраструктурных модулей сценария: сценарий держит ту же коллекционную
+# базу, что и другие proxmox-сценарии ролей.
+#
+# community.proxmox не нужен: VM создаёт OpenTofu, модули Ansible из этой
+# коллекции не используются.
+collections:
+  - name: community.docker
+    version: ">=5.0.0"
+  - name: community.general
+    version: ">=1.2.2"
